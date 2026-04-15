@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Los Angeles Dodgers Stat Tracker</title>
+<link rel="stylesheet" href="css/scratch.css"></head>
+<body>
+
+    <div id="top">
+        <h1>Los Angeles Dodgers Stat Tracker</h1>
+        <p>The Los Angeles Dodgers are an American professional baseball team based in Los Angeles. The Dodgers compete in Major League Baseball as a member club of the National League West Division.</p>
+    </div>
+
+    <nav>
+        <a href="#stats">Stats</a>
+        <a href="#dashboard">Dashboard</a>
+        <a href="#video">Video</a>
+        <a href="baseball_game.html">&#9918; Play the Game</a>
+        <a href="https://www.mlb.com/dodgers/stats/" target="_blank">Official Site</a>
+    </nav>
+
+    <hr>
+
+    <div id="about">
+        <img src="images/dodger-stadium.jpg" border="10" alt="Los Angeles Dodgers" srcset="">
+    </div>
+
+    <div id="stats">
+        <h2>2025 Season Stats</h2>
+        <ul>
+            <li>2025 Record: 93-69</li>
+            <li>2025 NL West Standing: 1st</li>
+            <li>2025 Batting Average: .253</li>
+            <li>2025 ERA: 3.95</li>
+        </ul>
+
+        <h2>Season Highlights</h2>
+        <ol>
+            <li>Regular Season
+                <ul>
+                    <li>93-69 record, World Series Champions</li>
+                    <li>Won their division</li>
+                </ul>
+            </li>
+            <li>Offense
+                <ul>
+                    <li>Team batting average: .253</li>
+                </ul>
+            </li>
+            <li>Pitching
+                <ul>
+                    <li>Team ERA: 3.95</li>
+                </ul>
+            </li>
+        </ol>
+    </div>
+
+    <div id="dashboard">
+        <h2>MLB Stats Dashboard</h2>
+        <div class='tableauPlaceholder' id='viz1776205911827' style='position: relative; margin: 0 auto;'>
+            <noscript>
+                <a href='#'>
+                    <img alt='Simple MLB Dashboard' src='https://public.tableau.com/static/images/20/2026MLBClassDashboard_17749930307780/Dashboard1/1_rss.png' style='border: none' />
+                </a>
+            </noscript>
+            <object class='tableauViz' style='display:none;'>
+                <param name='host_url' value='https%3A%2F%2Fpublic.tableau.com%2F' /> 
+                <param name='embed_code_version' value='3' /> 
+                <param name='site_root' value='' />
+                <param name='name' value='2026MLBClassDashboard_17749930307780/Dashboard1' />
+                <param name='tabs' value='no' />
+                <param name='toolbar' value='yes' />
+                <param name='static_image' value='https://public.tableau.com/static/images/20/2026MLBClassDashboard_17749930307780/Dashboard1/1.png' /> 
+                <param name='animate_transition' value='yes' />
+                <param name='display_static_image' value='yes' />
+                <param name='display_spinner' value='yes' />
+                <param name='display_overlay' value='yes' />
+                <param name='display_count' value='yes' />
+                <param name='language' value='en-US' />
+            </object>
+        </div>
+        <script type='text/javascript'>
+            var divElement = document.getElementById('viz1776205911827');
+            var vizElement = divElement.getElementsByTagName('object')[0];
+            
+            // This section controls how big the graph looks on desktop vs mobile
+            if ( divElement.offsetWidth > 800 ) { 
+                vizElement.style.width='1000px'; 
+                vizElement.style.height='827px';
+            } else if ( divElement.offsetWidth > 500 ) { 
+                vizElement.style.width='1000px'; 
+                vizElement.style.height='827px';
+            } else { 
+                vizElement.style.width='100%'; 
+                vizElement.style.height='777px';
+            }
+            
+            var scriptElement = document.createElement('script');
+            scriptElement.src = 'https://public.tableau.com/javascripts/api/viz_v1.js';
+            vizElement.parentNode.insertBefore(scriptElement, vizElement);
+        </script>
+    </div>
+
+    <div id="video">
+        <h2>Watch: Dodgers Highlights</h2>
+        <div class="video-wrap">
+            <iframe width="560" height="315" src="https://www.youtube.com/embed/Rtl6p9AOPPc?si=yqkC2weUS9Xjr3tf" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        </div>
+    </div>
+
+</body>
+</html>

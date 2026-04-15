@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Baseball</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #f5f5f5;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    #game {
+      width: 100%;
+      max-width: 560px;
+    }
+    h1 {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      color: #1a1a1a;
+      letter-spacing: 0.5px;
+    }
+    #field {
+      position: relative;
+      width: 100%;
+      height: 380px;
+      overflow: hidden;
+      border-radius: 12px;
+      border: 1px solid #ddd;
+    }
+    #scoreboard {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .stat {
+      background: #efefef;
+      border-radius: 8px;
+      padding: 8px 12px;
+      text-align: center;
+    }
+    .stat-label {
+      font-size: 12px;
+      color: #777;
+      margin-bottom: 2px;
+    }
+    .stat-val {
+      font-size: 22px;
+      font-weight: 600;
+      color: #1a1a1a;
+    }
+    #info-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 8px;
+    }
+    #pitch-info {
+      font-size: 14px;
+      font-weight: 600;
+      color: #1a1a1a;
+      text-align: center;
+      min-height: 20px;
+      margin-bottom: 10px;
+    }
+    #controls { display: flex; gap: 10px; }
+    #start-btn, #swing-btn {
+      flex: 1;
+      padding: 13px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      color: #1a1a1a;
+      transition: background 0.1s;
+    }
+    #start-btn:hover, #swing-btn:hover { background: #f0f0f0; }
+    #start-btn:active, #swing-btn:active { transform: scale(0.98); }
+    #start-btn:disabled, #swing-btn:disabled { opacity: 0.35; cursor: default; transform: none; }
+    #new-game-btn {
+      padding: 13px 16px;
+      cursor: pointer;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      color: #666;
+      font-size: 14px;
+    }
+    #new-game-btn:hover { background: #f0f0f0; }
+  </style>
+</head>
+<body>
+<div id="game">
+  <h1>⚾ Mini Baseball</h1>
+  <div id="field">
+    <canvas id="c" width="560" height="380"
+      style="position:absolute;top:0;left:0;width:100%;height:100%;display:block;"></canvas>
+  </div>
+  <div id="scoreboard">
+    <div class="stat"><div class="stat-label">Score</div><div class="stat-val" id="sv">0</div></div>
+    <div class="stat"><div class="stat-label">Outs</div><div class="stat-val" id="ov">0</div></div>
+    <div class="stat"><div class="stat-label">Inning</div><div class="stat-val" id="iv">1</div></div>
+    <div class="stat"><div class="stat-label">Hits</div><div class="stat-val" id="hv">0</div></div>
+  </div>
+  <div id="info-row">
+    <span id="count-disp">Balls: 0 | Strikes: 0</span>
+    <span id="base-disp"></span>
+  </div>
+  <div id="pitch-info">Press Start to pitch!</div>
+  <div id="controls">
+    <button id="start-btn">&#9654; Start Pitch</button>
+    <button id="swing-btn" disabled>Swing!</button>
+    <button id="new-game-btn">New Game</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 560, H = 380, CX = W / 2;
+
+const HOME   = { x: CX,       y: H - 50  };
+const FIRST  = { x: CX + 140, y: H - 170 };
+const SECOND = { x: CX,       y: H - 290 };
+const THIRD  = { x: CX - 140, y: H - 170 };
+const MOUND  = { x: CX,       y: H - 215 };
+const BATTER_X = HOME.x + 24;
+
+// Strike zone centered on batter
+const SZ = { x: BATTER_X - 29, y: HOME.y - 68, w: 58, h: 48 };
+const HB_PAD = 13;
+const HB = { x: SZ.x - HB_PAD, y: SZ.y - HB_PAD, w: SZ.w + HB_PAD * 2, h: SZ.h + HB_PAD * 2 };
+const CONTACT_MIN_P = 0.78;
+
+// Pitch variance
+const STRIKE_VAR    = 18;
+const BALL_VAR_MIN  = 22;
+const BALL_VAR_MAX  = 40;
+
+// Bat angles (radians)
+const BAT_REST   = -1.10;
+const BAT_LOAD   = BAT_REST - (45 * Math.PI / 180);
+const BAT_FOLLOW = 110 * Math.PI / 180;
+const LOAD_DUR   = 120;
+const SWING_DUR  = 150;
+
+// Foul line unit vectors
+const RF_DX = FIRST.x - HOME.x, RF_DY = FIRST.y - HOME.y;
+const RF_LEN = Math.hypot(RF_DX, RF_DY);
+const LF_DX = THIRD.x - HOME.x, LF_DY = THIRD.y - HOME.y;
+const LF_LEN = Math.hypot(LF_DX, LF_DY);
+const RF_UX = RF_DX / RF_LEN, RF_UY = RF_DY / RF_LEN;
+const LF_UX = LF_DX / LF_LEN, LF_UY = LF_DY / LF_LEN;
+
+// Deep outfield fence
+const FENCE_DIST = 420;
+const FENCE_RF = { x: HOME.x + RF_UX * FENCE_DIST, y: HOME.y + RF_UY * FENCE_DIST };
+const FENCE_LF = { x: HOME.x + LF_UX * FENCE_DIST, y: HOME.y + LF_UY * FENCE_DIST };
+const FENCE_CP = {
+  x: (FENCE_RF.x + FENCE_LF.x) / 2,
+  y: Math.min(FENCE_RF.y, FENCE_LF.y) - 80
+};
+
+// Game state
+let baseRunners = [false, false, false];
+let phase = 'idle';
+let ballX = 0, ballY = 0, ballVis = false;
+let pitchElapsed = 0, pitchDuration = 0, pitchProgress = 0;
+let pitchSX = 0, pitchSY = 0, ballLandX = 0, ballLandY = 0, curveAmt = 0;
+let pitchEnterTime = null, lastTs = null;
+let pitcherArm = 0;
+let swingPending = false, swingTime = null;
+let batAngle = BAT_REST, batPhase = 'rest', batPhaseStart = 0;
+let spark = null, hitStopFrames = 0;
+let hitBallX = 0, hitBallY = 0, hitBallVis = false;
+let hitAnimElapsed = 0, hitDuration = 0, hitLastTs = null;
+let hitBases = 0, hitResultRef = null;
+let hrAnim = false, hrFrame = 0;
+let autoTimer = null;
+
+const state = { score: 0, outs: 0, inning: 1, hits: 0, balls: 0, strikes: 0, gameOver: false };
+const PITCH_NAMES = ['Fastball', 'Curveball', 'Slider', 'Changeup', 'Cutter'];
+const HIT_TYPES = [
+  { name: 'Single!',   bases: 1, prob: 0.33 },
+  { name: 'Double!',   bases: 2, prob: 0.15 },
+  { name: 'Triple!',   bases: 3, prob: 0.06 },
+  { name: 'Home Run!', bases: 4, prob: 0.10 }
+];
+
+const startBtn = document.getElementById('start-btn');
+const swingBtn = document.getElementById('swing-btn');
+
+function setInfo(t) { document.getElementById('pitch-info').textContent = t; }
+function updateUI() {
+  document.getElementById('sv').textContent = state.score;
+  document.getElementById('ov').textContent = state.outs;
+  document.getElementById('iv').textContent = state.inning;
+  document.getElementById('hv').textContent = state.hits;
+  document.getElementById('count-disp').textContent = `Balls: ${state.balls} | Strikes: ${state.strikes}`;
+  const on = baseRunners.map((b, i) => b ? ['1st', '2nd', '3rd'][i] : null).filter(Boolean);
+  document.getElementById('base-disp').textContent = on.length ? 'On: ' + on.join(', ') : '';
+}
+function advanceRunners(bases) {
+  if (bases >= 4) { const r = 1 + baseRunners.filter(Boolean).length; baseRunners = [false, false, false]; return r; }
+  let runs = 0; const nb = [false, false, false];
+  for (let i = 2; i >= 0; i--) { if (baseRunners[i]) { const np = i + bases; if (np >= 3) runs++; else nb[np] = true; } }
+  nb[bases - 1] = true; baseRunners = nb; return runs;
+}
+function recordOut() {
+  state.outs++;
+  if (state.outs >= 3) {
+    state.outs = 0; state.balls = 0; state.strikes = 0; baseRunners = [false, false, false]; state.inning++;
+    if (state.inning > 9) { state.gameOver = true; setInfo(`Game over! Final: ${state.score} runs`); startBtn.disabled = true; swingBtn.disabled = true; }
+    else setInfo(`Inning ${state.inning} — batter up!`);
+  }
+  updateUI();
+}
+function resetForNext(delay) {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => {
+    if (state.gameOver) return;
+    phase = 'idle'; ballVis = false; hitBallVis = false; hrAnim = false;
+    batAngle = BAT_REST; batPhase = 'rest'; swingPending = false;
+    spark = null; hitStopFrames = 0; pitcherArm = 0;
+    pitchElapsed = 0; pitchProgress = 0; lastTs = null;
+    startBtn.disabled = false; swingBtn.disabled = true;
+    updateUI(); render();
+  }, delay || 800);
+}
+
+function easeOutCubic(t)  { return 1 - Math.pow(1 - t, 3); }
+function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2; }
+
+function fencePtQ(t) {
+  const mt = 1 - t;
+  return {
+    x: mt*mt*FENCE_RF.x + 2*mt*t*FENCE_CP.x + t*t*FENCE_LF.x,
+    y: mt*mt*FENCE_RF.y + 2*mt*t*FENCE_CP.y + t*t*FENCE_LF.y
+  };
+}
+function isBallFair(bx, by) {
+  const dx = bx - HOME.x, dy = by - HOME.y;
+  return (RF_UX * dy - RF_UY * dx) <= 0 && (LF_UX * dy - LF_UY * dx) >= 0;
+}
+function isBallOverFence(bx, by) {
+  if (!isBallFair(bx, by)) return false;
+  let best = 9999, closestY = FENCE_CP.y;
+  for (let t = 0; t <= 1; t += 0.01) { const p = fencePtQ(t); const d = Math.abs(p.x - bx); if (d < best) { best = d; closestY = p.y; } }
+  return by <= closestY;
+}
+
+// ── DRAW ──
+function drawField() {
+  ctx.fillStyle = '#2e7d32'; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.05)' : 'transparent';
+    ctx.fillRect(i * 40, 0, 40, H);
+  }
+  ctx.beginPath();
+  ctx.moveTo(HOME.x, HOME.y + 14); ctx.lineTo(FIRST.x + 14, FIRST.y);
+  ctx.lineTo(SECOND.x, SECOND.y - 14); ctx.lineTo(THIRD.x - 14, THIRD.y);
+  ctx.closePath(); ctx.fillStyle = '#b5651d'; ctx.fill();
+
+  ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 2; ctx.setLineDash([8, 5]);
+  ctx.beginPath(); ctx.moveTo(FIRST.x, FIRST.y); ctx.lineTo(FIRST.x + RF_UX * 420, FIRST.y + RF_UY * 420); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(THIRD.x, THIRD.y); ctx.lineTo(THIRD.x + LF_UX * 420, THIRD.y + LF_UY * 420); ctx.stroke();
+  ctx.setLineDash([]); ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(FENCE_RF.x, FENCE_RF.y); ctx.quadraticCurveTo(FENCE_CP.x, FENCE_CP.y, FENCE_LF.x, FENCE_LF.y); ctx.stroke();
+  ctx.strokeStyle = 'rgba(80,160,80,0.55)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(FENCE_RF.x, FENCE_RF.y); ctx.quadraticCurveTo(FENCE_CP.x, FENCE_CP.y, FENCE_LF.x, FENCE_LF.y); ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath(); ctx.arc(MOUND.x, MOUND.y, 20, 0, Math.PI * 2); ctx.fillStyle = '#a0522d'; ctx.fill();
+  ctx.strokeStyle = '#7a3e1e'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillRect(MOUND.x - 10, MOUND.y - 3, 20, 6);
+
+  function drawBase(pos, isHome) {
+    ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#fff';
+    if (isHome) { ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(10, -5); ctx.lineTo(10, 7); ctx.lineTo(-10, 7); ctx.lineTo(-10, -5); ctx.closePath(); ctx.fill(); }
+    else ctx.fillRect(-10, -10, 20, 20);
+    ctx.restore();
+  }
+  drawBase(FIRST); drawBase(SECOND); drawBase(THIRD); drawBase(HOME, true);
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(HOME.x + 13, HOME.y - 20, 20, 40);
+  ctx.strokeRect(HOME.x - 33, HOME.y - 20, 20, 40);
+
+  const bpos = [FIRST, SECOND, THIRD];
+  baseRunners.forEach((on, i) => {
+    if (!on) return;
+    const p = bpos[i], ox = i === 0 ? 18 : i === 2 ? -18 : 0;
+    ctx.beginPath(); ctx.arc(p.x + ox, p.y - 18, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFD700'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  });
+}
+
+function drawBallShadow(bx, by, r) {
+  const groundY = HOME.y + 5;
+  const t = Math.max(0, Math.min(1, (by - MOUND.y) / (groundY - MOUND.y)));
+  ctx.save(); ctx.globalAlpha = 0.28 * t;
+  ctx.beginPath(); ctx.ellipse(bx + (HOME.x - bx) * (1 - t) * 0.1, groundY, (r || 7) * 1.5 * t, (r || 7) * 0.55 * t, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
+}
+
+function drawPitcher(arm) {
+  const x = MOUND.x, y = MOUND.y - 42;
+  ctx.beginPath(); ctx.ellipse(x, MOUND.y - 5, 14, 5, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
+  ctx.strokeStyle = '#1a237e'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y + 28); ctx.lineTo(x - 8, y + 46); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y + 28); ctx.lineTo(x + 8, y + 46); ctx.stroke();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.ellipse(x - 8, y + 47, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 8, y + 47, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1565c0';
+  ctx.beginPath(); ctx.moveTo(x - 12, y + 8); ctx.lineTo(x + 12, y + 8); ctx.lineTo(x + 10, y + 30); ctx.lineTo(x - 10, y + 30); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5;
+  for (let px = -6; px <= 6; px += 6) { ctx.beginPath(); ctx.moveTo(x + px, y + 8); ctx.lineTo(x + px, y + 30); ctx.stroke(); }
+  ctx.strokeStyle = '#c8a050'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 10, y + 14); ctx.lineTo(x - 20, y + 24); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x - 22, y + 25, 6, 0, Math.PI * 2); ctx.fillStyle = '#8B6914'; ctx.fill();
+  const ax = x + 10, ay = y + 14, tx = ax + Math.cos(arm) * 22, ty = ay + Math.sin(arm) * 22;
+  ctx.strokeStyle = '#f5c8a0'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fillStyle = '#f5c8a0'; ctx.fill();
+  ctx.fillStyle = '#f5c8a0'; ctx.beginPath(); ctx.ellipse(x, y + 4, 4, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - 8, 10, 11, 0, 0, Math.PI * 2); ctx.fillStyle = '#f5c8a0'; ctx.fill();
+  ctx.fillStyle = '#1a237e';
+  ctx.beginPath(); ctx.ellipse(x, y - 13, 11, 5, 0, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.fillRect(x - 11, y - 18, 22, 7);
+  ctx.beginPath(); ctx.ellipse(x + 9, y - 14, 7, 4, 0.3, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(x + 5, y - 8, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('21', x, y + 22);
+}
+
+function drawBatter() {
+  const x = BATTER_X, y = HOME.y - 30;
+  ctx.beginPath(); ctx.ellipse(x, HOME.y + 2, 14, 5, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
+  ctx.strokeStyle = '#b0bec5'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 2, y + 44); ctx.lineTo(x - 8, y + 64); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 2, y + 44); ctx.lineTo(x + 8, y + 64); ctx.stroke();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.ellipse(x - 8, y + 65, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 8, y + 65, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#cfd8dc';
+  ctx.beginPath(); ctx.moveTo(x - 10, y + 28); ctx.lineTo(x + 10, y + 28); ctx.lineTo(x + 10, y + 48); ctx.lineTo(x - 10, y + 48); ctx.closePath(); ctx.fill();
+  const bpx = x - 8, bpy = y + 18;
+  ctx.save(); ctx.translate(bpx, bpy); ctx.rotate(batAngle);
+  ctx.fillStyle = '#6d3a1f'; ctx.beginPath(); ctx.rect(-3, -36, 6, 24); ctx.fill();
+  ctx.fillStyle = '#c87941'; ctx.beginPath(); ctx.rect(-6, -62, 12, 28); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 2;
+  for (let gy = -12; gy >= -30; gy -= 5) { ctx.beginPath(); ctx.moveTo(-3, gy); ctx.lineTo(3, gy); ctx.stroke(); }
+  ctx.restore();
+  ctx.fillStyle = '#e8eaf6';
+  ctx.beginPath(); ctx.moveTo(x - 12, y + 8); ctx.lineTo(x + 12, y + 8); ctx.lineTo(x + 10, y + 30); ctx.lineTo(x - 10, y + 30); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#9fa8da'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#3f51b5'; ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('7', x, y + 22);
+  ctx.strokeStyle = '#f5c8a0'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y + 16); ctx.lineTo(bpx + Math.cos(batAngle + Math.PI / 2) * 16, bpy + Math.sin(batAngle + Math.PI / 2) * 16); ctx.stroke();
+  ctx.fillStyle = '#f5c8a0'; ctx.beginPath(); ctx.ellipse(x, y + 4, 4, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - 8, 10, 11, 0, 0, Math.PI * 2); ctx.fillStyle = '#f5c8a0'; ctx.fill();
+  ctx.fillStyle = '#1a237e';
+  ctx.beginPath(); ctx.arc(x, y - 10, 11, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x, y - 10, 11, 6, 0, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 7, y - 4, 6, 8, -0.3, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(x + 5, y - 8, 2, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawUmpire() {
+  const x = HOME.x - 6, y = HOME.y + 4;
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(x, y + 20, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#212121'; ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.lineTo(x + 6, y + 18); ctx.lineTo(x - 6, y + 18); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f5c8a0'; ctx.beginPath(); ctx.arc(x, y - 6, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(x, y - 9, 8, 5, 0, Math.PI, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#37474f'; ctx.beginPath(); ctx.ellipse(x, y + 5, 9, 8, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawBallSprite(bx, by, r) {
+  const rad = r || 7;
+  drawBallShadow(bx, by, rad);
+  ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fillStyle = '#fffde7'; ctx.fill();
+  ctx.strokeStyle = '#e53935'; ctx.lineWidth = Math.max(0.8, rad / 7 * 1.2); ctx.stroke();
+  ctx.strokeStyle = '#e53935'; ctx.lineWidth = Math.max(0.6, rad / 7 * 0.8);
+  ctx.beginPath(); ctx.arc(bx - rad * 0.14, by, rad * 0.7, -0.6, 0.6); ctx.stroke();
+  ctx.beginPath(); ctx.arc(bx + rad * 0.14, by, rad * 0.7, Math.PI - 0.6, Math.PI + 0.6); ctx.stroke();
+}
+
+function drawSpark() {
+  if (!spark || spark.life <= 0) return;
+  const { x, y, life } = spark;
+  ctx.save(); ctx.globalAlpha = life;
+  const rays = 8, len = 16 * life;
+  const cols = ['#FFD700', '#FFA500', '#fff', '#FFE066'];
+  for (let i = 0; i < rays; i++) {
+    const a = (i / rays) * Math.PI * 2;
+    ctx.strokeStyle = cols[i % cols.length]; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 5, y + Math.sin(a) * 5); ctx.lineTo(x + Math.cos(a) * (5 + len), y + Math.sin(a) * (5 + len)); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(x, y, 9 * life, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,230,100,${life * 0.6})`; ctx.fill();
+  ctx.restore();
+}
+
+function drawHRText() {
+  if (!hrAnim) return;
+  const alpha = Math.max(0, 1 - hrFrame / 70), scale = 1 + hrFrame / 100;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(CX, H / 2 - 20); ctx.scale(scale, scale);
+  ctx.fillStyle = '#FFD700'; ctx.font = 'bold 44px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('HOME RUN!', 0, 0); ctx.restore();
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawField(); drawPitcher(pitcherArm); drawBatter(); drawUmpire();
+  if (ballVis) drawBallSprite(ballX, ballY, 7);
+  if (hitBallVis) {
+    const arcP = Math.min(hitAnimElapsed / hitDuration, 1);
+    const heightFrac = Math.sin(arcP * Math.PI);
+    const ballR = 7 * (1 + 0.6 * heightFrac);
+    drawBallSprite(hitBallX, hitBallY, ballR);
+  }
+  drawSpark(); drawHRText();
+}
+
+// ── BAT INTERPOLATION ──
+function tickBat(ts) {
+  if (batPhase === 'rest' || batPhase === 'done') return;
+  const e = ts - batPhaseStart;
+  if (batPhase === 'load') {
+    const p = Math.min(e / LOAD_DUR, 1);
+    batAngle = BAT_REST + (BAT_LOAD - BAT_REST) * easeInOutQuad(p);
+    if (p >= 1) { batPhase = 'swing'; batPhaseStart = ts; batAngle = BAT_LOAD; }
+  } else if (batPhase === 'swing') {
+    const p = Math.min(e / SWING_DUR, 1);
+    batAngle = BAT_LOAD + (BAT_FOLLOW - BAT_LOAD) * easeOutCubic(p);
+    if (p >= 1) { batAngle = BAT_FOLLOW; batPhase = 'done'; }
+  }
+}
+
+// ── PITCH ──
+function startPitch() {
+  if (state.gameOver || phase !== 'idle') return;
+  phase = 'windup'; startBtn.disabled = true; swingBtn.disabled = true;
+  swingPending = false; swingTime = null; pitchEnterTime = null; lastTs = null; pitchElapsed = 0; pitchProgress = 0;
+  setInfo(PITCH_NAMES[Math.floor(Math.random() * PITCH_NAMES.length)] + '...');
+  let windupElapsed = 0;
+  function windup(ts) {
+    if (lastTs === null) lastTs = ts;
+    const dt = Math.min(ts - lastTs, 32); lastTs = ts; windupElapsed += dt;
+    const p = Math.min(windupElapsed / 340, 1);
+    pitcherArm = -Math.PI / 2 - p * Math.PI; render();
+    if (p < 1) requestAnimationFrame(windup); else { lastTs = null; launchBall(); }
+  }
+  requestAnimationFrame(windup);
+}
+
+function launchBall() {
+  phase = 'pitching'; swingBtn.disabled = false; ballVis = true;
+  pitchDuration = 490 + Math.random() * 130;
+  pitchElapsed = 0; pitchProgress = 0;
+  pitchSX = MOUND.x; pitchSY = MOUND.y - 22;
+  const isStrike = Math.random() < 0.62;
+  let xOff;
+  if (isStrike) {
+    xOff = (Math.random() * 2 - 1) * STRIKE_VAR;
+  } else {
+    const side = Math.random() > 0.5 ? 1 : -1;
+    xOff = side * (BALL_VAR_MIN + Math.random() * (BALL_VAR_MAX - BALL_VAR_MIN));
+  }
+  ballLandX = BATTER_X + xOff;
+  ballLandY = SZ.y + 8 + Math.random() * (SZ.h - 16);
+  curveAmt = (Math.random() - 0.5) * 12;
+  lastTs = null;
+  requestAnimationFrame(pitchLoop);
+}
+
+function pitchLoop(ts) {
+  if (phase !== 'pitching') return;
+  if (lastTs === null) lastTs = ts;
+  const dt = Math.min(ts - lastTs, 32); lastTs = ts;
+
+  if (hitStopFrames > 0) {
+    hitStopFrames--;
+    tickBat(ts); if (spark) spark.life = Math.max(0, spark.life - 0.07);
+    render(); requestAnimationFrame(pitchLoop); return;
+  }
+
+  pitchElapsed += dt;
+  pitchProgress = Math.min(pitchElapsed / pitchDuration, 1);
+  const p = pitchProgress;
+  ballX = pitchSX + (ballLandX - pitchSX) * p + curveAmt * Math.sin(p * Math.PI);
+  ballY = pitchSY + (ballLandY - pitchSY) * p - Math.sin(p * Math.PI) * 18;
+  if (p >= 0.72 && pitchEnterTime === null) pitchEnterTime = ts;
+  pitcherArm = -Math.PI / 2 - Math.PI + p * 1.4;
+  tickBat(ts);
+  if (spark) spark.life = Math.max(0, spark.life - 0.06);
+
+  if (swingPending && batPhase === 'swing' && p >= CONTACT_MIN_P) {
+    const inHB = ballX >= HB.x && ballX <= HB.x + HB.w && ballY >= HB.y && ballY <= HB.y + HB.h;
+    if (inHB) {
+      spark = { x: ballX, y: ballY, life: 1.0 };
+      hitStopFrames = 4;
+      ballVis = false; swingPending = false; phase = 'resolving'; swingBtn.disabled = true;
+      const inStrike = ballX >= SZ.x && ballX <= SZ.x + SZ.w && ballY >= SZ.y && ballY <= SZ.y + SZ.h;
+      const timingMs = pitchEnterTime ? Math.abs(ts - pitchEnterTime - 90) : 70;
+      const timing = Math.max(0, 1 - timingMs / 260);
+      function waitResolve(ts2) {
+        tickBat(ts2); if (spark) spark.life = Math.max(0, spark.life - 0.07); render();
+        if (batPhase === 'done') resolveSwing(inStrike, timing, true);
+        else requestAnimationFrame(waitResolve);
+      }
+      render(); requestAnimationFrame(waitResolve); return;
+    }
+  }
+
+  if (p >= 1) {
+    swingBtn.disabled = true; ballVis = false; phase = 'resolving';
+    const inZone = ballX >= SZ.x && ballX <= SZ.x + SZ.w && ballY >= SZ.y && ballY <= SZ.y + SZ.h;
+    if (swingPending) {
+      swingPending = false;
+      function waitDone(ts2) { tickBat(ts2); render(); if (batPhase === 'done') resolveSwing(inZone, 0.1, false); else requestAnimationFrame(waitDone); }
+      requestAnimationFrame(waitDone);
+    } else { batAngle = BAT_REST; batPhase = 'rest'; render(); resolveLooking(inZone); }
+    return;
+  }
+  render(); requestAnimationFrame(pitchLoop);
+}
+
+function resolveSwing(inZone, timing, hadContact) {
+  spark = null; pitchElapsed = 0; pitchProgress = 0;
+  if (!inZone && !hadContact) {
+    state.strikes++; updateUI();
+    if (state.strikes >= 3) { setInfo('Strikeout! (swinging)'); state.strikes = 0; state.balls = 0; setTimeout(() => { recordOut(); resetForNext(400); }, 500); return; }
+    setInfo(`Strike ${state.strikes}! (swinging)`); resetForNext(); return;
+  }
+  const roll = Math.random();
+  const mult = timing > 0.70 ? 1.0 : timing > 0.40 ? 0.72 : 0.38;
+  let hit = null; let c = 0;
+  for (const h of HIT_TYPES) { c += h.prob * mult; if (roll < c) { hit = h; break; } }
+  if (!hit) {
+    if (Math.random() < 0.32) { setInfo('Foul ball!'); if (state.strikes < 2) state.strikes++; updateUI(); resetForNext(); return; }
+    state.strikes++; updateUI();
+    if (state.strikes >= 3) { setInfo('Strikeout!'); state.strikes = 0; state.balls = 0; setTimeout(() => { recordOut(); resetForNext(400); }, 500); return; }
+    setInfo(`Strike ${state.strikes}!`); resetForNext(); return;
+  }
+  state.hits++; state.balls = 0; state.strikes = 0; launchHitBall(hit);
+}
+
+function resolveLooking(inZone) {
+  pitchElapsed = 0; pitchProgress = 0; render();
+  if (inZone) {
+    state.strikes++;
+    if (state.strikes >= 3) { setInfo('Strikeout! (looking)'); state.strikes = 0; state.balls = 0; setTimeout(() => { recordOut(); resetForNext(400); }, 500); return; }
+    setInfo(`Strike ${state.strikes}! (looking)`);
+  } else {
+    state.balls++;
+    if (state.balls >= 4) { const r = advanceRunners(1); state.score += r; state.balls = 0; state.strikes = 0; setInfo('Walk!' + (r > 0 ? ` — ${r} run${r > 1 ? 's' : ''}!` : '')); }
+    else setInfo(`Ball ${state.balls}!`);
+  }
+  updateUI(); resetForNext();
+}
+
+function launchHitBall(h) {
+  pitchElapsed = 0; pitchProgress = 0;
+  hitBallVis = true; hitBallX = BATTER_X; hitBallY = HOME.y - 30;
+  hitAnimElapsed = 0; hitLastTs = null; hitBases = h.bases; hitResultRef = h;
+  const isHR = h.bases >= 4;
+  const angle = -Math.PI / 2 + (Math.random() - 0.5) * (isHR ? 0.4 : 1.0);
+  const dist = isHR ? H * 1.1 : 230 + Math.random() * 110;
+  const tx = BATTER_X + Math.cos(angle) * dist;
+  const ty = HOME.y - 30 + Math.sin(angle) * dist;
+  hitDuration = isHR ? 980 : 700;
+  function frame(ts) {
+    if (hitLastTs === null) hitLastTs = ts;
+    const dt2 = Math.min(ts - hitLastTs, 32); hitLastTs = ts; hitAnimElapsed += dt2;
+    const p = Math.min(hitAnimElapsed / hitDuration, 1);
+    const ease = p < 0.5 ? 2 * p * p : 1 - ((-2 * p + 2) ** 2) / 2;
+    hitBallX = BATTER_X + (tx - BATTER_X) * ease;
+    hitBallY = (HOME.y - 30) + (ty - (HOME.y - 30)) * ease - Math.sin(p * Math.PI) * (isHR ? 195 : 120);
+    if (isBallOverFence(hitBallX, hitBallY)) {
+      hitBallVis = false; hrAnim = true; hrFrame = 0;
+      const runs = advanceRunners(4); state.score += runs;
+      setInfo(`Home Run! — ${runs} run${runs > 1 ? 's' : ''}!`); updateUI();
+      function hrLoop() { hrFrame++; render(); if (hrFrame < 90) requestAnimationFrame(hrLoop); else { hrAnim = false; resetForNext(400); } }
+      requestAnimationFrame(hrLoop); return;
+    }
+    render();
+    if (p < 1) { requestAnimationFrame(frame); return; }
+    hitBallVis = false;
+    if (!isBallFair(tx, ty)) { setInfo('Foul ball!'); if (state.strikes < 2) state.strikes++; updateUI(); resetForNext(); return; }
+    const runs = advanceRunners(h.bases); state.score += runs;
+    setInfo(h.name + (runs > 0 ? ` — ${runs} run${runs > 1 ? 's' : ''}!` : ''));
+    updateUI(); render(); resetForNext();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ── INPUT ──
+function handleSwing() {
+  if (swingBtn.disabled || state.gameOver || phase !== 'pitching') return;
+  swingBtn.disabled = true; swingPending = true; swingTime = performance.now();
+  batPhase = 'load'; batPhaseStart = performance.now(); batAngle = BAT_REST;
+}
+swingBtn.addEventListener('mousedown', e => { e.preventDefault(); handleSwing(); }, { passive: false });
+swingBtn.addEventListener('touchstart', e => { e.preventDefault(); handleSwing(); }, { passive: false });
+startBtn.addEventListener('click', startPitch);
+document.getElementById('new-game-btn').addEventListener('click', () => {
+  clearTimeout(autoTimer);
+  Object.assign(state, { score: 0, outs: 0, inning: 1, hits: 0, balls: 0, strikes: 0, gameOver: false });
+  baseRunners = [false, false, false]; phase = 'idle'; ballVis = false; hitBallVis = false; hrAnim = false;
+  batAngle = BAT_REST; batPhase = 'rest'; swingPending = false; spark = null; hitStopFrames = 0;
+  pitcherArm = 0; pitchElapsed = 0; pitchProgress = 0; lastTs = null; hitAnimElapsed = 0;
+  startBtn.disabled = false; swingBtn.disabled = true;
+  setInfo('Press Start to pitch!'); updateUI(); render();
+});
+
+updateUI(); render();
+</script>
+</body>
+</html>
